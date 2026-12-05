@@ -32,7 +32,7 @@ Wayfinder draws one JSON model as a zoomable map, with flow overlays, a step-by-
 - `kind`: free text shown as the label. `name`: up to 19 characters. `tech`: up to 26 characters. Longer text gets cut on the map.
 - `desc`: one or two plain sentences. `props`: flat key/value strings, such as endpoints, schema or port.
 - `icon` (optional; defaults to the kind): person, frontend, service, database, worker, external, mail, controller, usecase, domain, port, adapter.
-- `children` (optional): `{ "nodes": [], "edges": [] }` describing the component's insides, one level deep. Write child ids locally ("controller"); everywhere else they are scoped ("api/controller"). People reach them by zooming in.
+- `children` (optional): `{ "nodes": [], "edges": [] }` describing the component's insides. A child can have its own `children`, to any depth. Inside `children`, write ids, `from`, `to` and ports locally ("controller", "create/handler" for a child's child); everywhere else they are scoped by their full path ("api/controller", "api/create/handler"). People reach them by zooming in.
 
 ### Connections (edges)
 
@@ -67,7 +67,7 @@ Wayfinder draws one JSON model as a zoomable map, with flow overlays, a step-by-
 - `projects`: an array of `{ "id", "name", "goal", "steps": [] }`. The top-level nodes and edges are the baseline that every project changes.
 - Each step: `id`, `title`, `status` (done, in_progress, planned), and optionally `done` (the date it finished, YYYY-MM-DD; required once done), `depends_on`, `decision`, `ticket` and `changes`.
 - Step ids are unique across all projects. A step runs after the earlier steps of its own project; `depends_on` adds steps it waits for, which can be in another project.
-- `changes` can hold `add_nodes`, `add_edges`, `modify` (`{ "node": id, "set": {...} }` or `{ "edge": id, "set": {...} }`; `props` are merged), `remove_nodes` and `remove_edges`. Use scoped ids for children, such as "api/policy".
+- `changes` can hold `add_nodes`, `add_edges`, `modify` (`{ "node": id, "set": {...} }` or `{ "edge": id, "set": {...} }`; `props` are merged), `remove_nodes` and `remove_edges`. Use scoped ids for children at any depth, such as "api/policy". An added component can bring its own `children`. Removing a component removes everything inside it.
 - The current map is the baseline plus every done step of every project, in the order they finished. Planned steps never change it. Every step must leave a valid map, so remove edges no later than the nodes they touch.
 - If a step uses something another project adds, list that step in its `depends_on`. If two projects change the same component, make one depend on the other. Wayfinder warns about both cases.
 

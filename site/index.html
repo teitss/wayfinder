@@ -144,13 +144,14 @@ button{cursor:pointer}
 /* zoomable interior: --inner goes 0 → 1 as you zoom into a component */
 .node.has-inner.is-dim,.node.has-inner.is-faded{opacity:1}
 .node.has-inner.is-dim > .n-box{opacity:.3} .node.has-inner.is-faded > .n-box{opacity:.15}
-.node.has-inner > .n-outer{opacity:calc(1 - var(--inner,0))}
-.node.has-inner.is-dim > .n-outer{opacity:calc(.3 - .3 * var(--inner,0))}
-.node.has-inner.is-faded > .n-outer{opacity:calc(.15 - .15 * var(--inner,0))}
-.inner{opacity:var(--inner,0);pointer-events:none}
-#map:not(.peek) .inner{display:none}
-#map.deep .inner{pointer-events:auto}
-#map.deep .node.has-inner > .n-outer{pointer-events:none}
+.node.has-inner{--inner:0}
+.node.has-inner > .n-outer{opacity:calc(1 - var(--inner))}
+.node.has-inner.is-dim > .n-outer{opacity:calc(.3 - .3 * var(--inner))}
+.node.has-inner.is-faded > .n-outer{opacity:calc(.15 - .15 * var(--inner))}
+.inner{opacity:var(--inner);pointer-events:none}
+.node:not(.peek) > .inner{display:none}
+.node.deep > .inner{pointer-events:auto}
+.node.has-inner.deep > .n-outer{pointer-events:none}
 .in-title{font:600 24px var(--f-display);fill:var(--ink)}
 .in-sub{font:12px var(--f-mono);fill:var(--muted);letter-spacing:.05em}
 .inner .e-label text{font-size:12px}
@@ -160,6 +161,7 @@ button{cursor:pointer}
 .edge.is-flow .stub-dot{fill:var(--accent)}
 .stub-label{font:12px var(--f-mono);fill:var(--muted)}
 .crumbs{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:13px;max-width:calc(100% - 70px)}
+.crumbs{flex-wrap:wrap;row-gap:2px} .crumbs > *{white-space:nowrap}
 .crumbs .sep{color:var(--faint)}
 .legend li.in{list-style:circle;margin-left:14px}
 /* floating search over the map */
@@ -500,7 +502,7 @@ details.adr .body h4{margin:0 0 2px;font:500 11px var(--f-mono);letter-spacing:.
           <li><code>kind</code>: free text shown as the label. <code>name</code>: up to 19 characters. <code>tech</code>: up to 26 characters. Longer text gets cut on the map.</li>
           <li><code>desc</code>: one or two plain sentences. <code>props</code>: flat key/value strings, such as endpoints, schema or port.</li>
           <li><code>icon</code> (optional; defaults to the kind): person, frontend, service, database, worker, external, mail, controller, usecase, domain, port, adapter.</li>
-          <li><code>children</code> (optional): <code>{ "nodes": [], "edges": [] }</code> describing the component's insides, one level deep. Write child ids locally ("controller"); everywhere else they are scoped ("api/controller"). People reach them by zooming in.</li>
+          <li><code>children</code> (optional): <code>{ "nodes": [], "edges": [] }</code> describing the component's insides. A child can have its own <code>children</code>, to any depth. Inside <code>children</code>, write ids, <code>from</code>, <code>to</code> and ports locally ("controller", "create/handler" for a child's child); everywhere else they are scoped by their full path ("api/controller", "api/create/handler"). People reach them by zooming in.</li>
         </ul>
 
         <h3>Connections (edges)</h3>
@@ -540,7 +542,7 @@ details.adr .body h4{margin:0 0 2px;font:500 11px var(--f-mono);letter-spacing:.
           <li><code>projects</code>: an array of <code>{ "id", "name", "goal", "steps": [] }</code>. The top-level nodes and edges are the baseline that every project changes.</li>
           <li>Each step: <code>id</code>, <code>title</code>, <code>status</code> (done, in_progress, planned), and optionally <code>done</code> (the date it finished, YYYY-MM-DD; required once done), <code>depends_on</code>, <code>decision</code>, <code>ticket</code> and <code>changes</code>.</li>
           <li>Step ids are unique across all projects. A step runs after the earlier steps of its own project; <code>depends_on</code> adds steps it waits for, which can be in another project.</li>
-          <li><code>changes</code> can hold <code>add_nodes</code>, <code>add_edges</code>, <code>modify</code> (<code>{ "node": id, "set": {...} }</code> or <code>{ "edge": id, "set": {...} }</code>; <code>props</code> are merged), <code>remove_nodes</code> and <code>remove_edges</code>. Use scoped ids for children, such as "api/policy".</li>
+          <li><code>changes</code> can hold <code>add_nodes</code>, <code>add_edges</code>, <code>modify</code> (<code>{ "node": id, "set": {...} }</code> or <code>{ "edge": id, "set": {...} }</code>; <code>props</code> are merged), <code>remove_nodes</code> and <code>remove_edges</code>. Use scoped ids for children at any depth, such as "api/policy". An added component can bring its own <code>children</code>. Removing a component removes everything inside it.</li>
           <li>The current map is the baseline plus every done step of every project, in the order they finished. Planned steps never change it. Every step must leave a valid map, so remove edges no later than the nodes they touch.</li>
           <li>If a step uses something another project adds, list that step in its <code>depends_on</code>. If two projects change the same component, make one depend on the other. Wayfinder warns about both cases.</li>
         </ul>
@@ -635,7 +637,21 @@ const SAMPLE_MODEL = {
           { id: "port", kind: "port-out", icon: "port", name: "TaskRepository", tech: "interface",
             desc: "What the use cases need from storage, with no JPA or SQL types." },
           { id: "jpa", kind: "adapter-out", icon: "adapter", name: "JpaTaskRepository", tech: "Spring Data JPA",
-            desc: "Implements TaskRepository on PostgreSQL." }
+            desc: "Implements TaskRepository on PostgreSQL.",
+            children: {
+              nodes: [
+                { id: "mapper", kind: "mapper", icon: "adapter", name: "TaskEntityMapper", tech: "MapStruct",
+                  desc: "Turns a Task into a TaskEntity and back, so JPA annotations stay out of the domain." },
+                { id: "entity", kind: "entity", icon: "domain", name: "TaskEntity", tech: "@Entity tasks",
+                  desc: "The row shape JPA reads and writes." },
+                { id: "spring", kind: "repository", icon: "port", name: "SpringTaskRepository", tech: "JpaRepository<TaskEntity, UUID>",
+                  desc: "Spring Data interface that generates the SQL." }
+              ],
+              edges: [
+                { id: "mapper-entity", from: "mapper", to: "entity", kind: "uses", label: "toEntity()" },
+                { id: "spring-entity", from: "spring", to: "entity", kind: "reads-writes", label: "save()" }
+              ]
+            } }
         ],
         edges: [
           { id: "controller-create", from: "controller", to: "create", kind: "calls", label: "execute()" },
@@ -660,7 +676,9 @@ const SAMPLE_MODEL = {
       { edge: "api/controller-create", text: "Controller maps JSON to a CreateTask command" },
       { edge: "api/create-task", text: "Task.create(title) checks the rules" },
       { edge: "api/create-port", text: "Use case calls repository.save(task)" },
-      { edge: "api/port-jpa", text: "JPA adapter maps Task to a row" },
+      { edge: "api/port-jpa", text: "JPA adapter takes the Task" },
+      { edge: "api/jpa/mapper-entity", text: "Mapper turns the Task into a TaskEntity" },
+      { edge: "api/jpa/spring-entity", text: "Spring Data saves the TaskEntity" },
       { edge: "api-db", text: "INSERT INTO tasks" } ] },
     { id: "complete-task", name: "Complete a task", steps: [
       { edge: "user-web", text: "Ticks the checkbox" },
@@ -762,14 +780,21 @@ const SAMPLE_LAYOUT = {
   user: [110, 240], web: [430, 240], api: [750, 240], db: [1070, 240],
   mail: [430, 470], reminder: [910, 470], cache: [750, 24],
   "api/controller": [100, 135], "api/create": [350, 135], "api/port": [600, 135], "api/jpa": [850, 135],
-  "api/task": [350, 320], "api/policy": [600, 320]
+  "api/task": [350, 320], "api/policy": [600, 320],
+  "api/jpa/mapper": [150, 240], "api/jpa/entity": [480, 240], "api/jpa/spring": [810, 240]
 };
 const DEPENDENCY_KINDS = new Set(["uses", "calls", "reads", "writes", "reads-writes", "implemented-by"]);
 
 /* ---------- helpers ---------- */
 const clone = o => JSON.parse(JSON.stringify(o));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const parentOf = id => { const i = String(id).indexOf('/'); return i > 0 ? id.slice(0, i) : null; };
+// Ids inside components are scoped by their path: "api/create/handler" is inside "api/create", which is inside "api".
+const parentOf = id => { const i = String(id).lastIndexOf('/'); return i > 0 ? id.slice(0, i) : null; };
+const depthOf = id => String(id).split('/').length - 1;
+const ancestorsOf = id => { const out = []; for (let p = parentOf(id); p; p = parentOf(p)) out.unshift(p); return out; };   // outermost first
+const isWithin = (id, anc) => String(id).startsWith(anc + '/');
+// Inside children, ids are written locally ("handler") and scoped here; an id already scoped to the parent is kept.
+const scopeTo = (pid, x) => !pid || x == null || isWithin(x, pid) ? x : pid + '/' + x;
 const trunc = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n - 1) + '…' : s;
 const $ = id => document.getElementById(id);
 
@@ -812,27 +837,44 @@ function orderSteps(list) {
   }
   return out;
 }
-const touched = s => { const c = s.changes || {}; return new Set([...(c.add_nodes || []).map(n => n.id), ...(c.add_edges || []).map(e => e.id), ...(c.modify || []).map(m => m.node || m.edge), ...(c.remove_nodes || []), ...(c.remove_edges || [])]); };
-const addedBy = id => allSteps().find(s => { const c = s.changes || {}; return (c.add_nodes || []).some(n => n.id === id) || (c.add_edges || []).some(e => e.id === id); });
-function buildState(nodes, edges) {
-  // Children are written nested in model.json and flattened here with scoped ids ("api/controller").
-  const N = [], E = [...edges];
-  nodes.forEach(n => {
-    const { children, ...rest } = n;
-    N.push(rest);
-    if (!children) return;
-    const sc = x => String(x).includes('/') ? x : n.id + '/' + x;
-    (children.nodes || []).forEach(c => N.push({ ...c, id: sc(c.id) }));
-    (children.edges || []).forEach(e => E.push({ ...e, id: sc(e.id), from: sc(e.from), to: sc(e.to) }));
+const addedIds = s => { const c = s.changes || {}, out = []; walkDefs(c.add_nodes, c.add_edges, '', (t, id) => out.push(id)); return out; };
+const touched = s => { const c = s.changes || {}; return new Set([...addedIds(s), ...(c.modify || []).map(m => m.node || m.edge), ...(c.remove_nodes || []), ...(c.remove_edges || [])]); };
+const addedBy = id => allSteps().find(s => addedIds(s).includes(id));
+// Walks nested definitions at any depth: visit(type, scopedId, definition, scopedFields) runs for every component and connection.
+function walkDefs(nodes, edges, pid, visit) {
+  const sc = x => scopeTo(pid, x);
+  (edges || []).forEach(e => {
+    const f = { id: sc(e.id), from: sc(e.from), to: sc(e.to) };
+    ['to_port', 'from_port'].forEach(k => { if (e[k]) f[k] = sc(e[k]); });
+    visit('edges', f.id, e, f);
   });
-  return { nodes: new Map(N.map(n => [n.id, clone(n)])), edges: new Map(E.map(e => [e.id, clone(e)])) };
+  (nodes || []).forEach(n => {
+    const id = sc(n.id);
+    visit('nodes', id, n, { id });
+    if (n.children) walkDefs(n.children.nodes, n.children.edges, id, visit);
+  });
+}
+// Children are written nested in model.json and flattened here with scoped ids ("api/controller", "api/create/handler").
+function flatten(nodes, edges) {
+  const N = [], E = [];
+  walkDefs(nodes, edges, '', (t, id, o, f) => {
+    const { children, ...rest } = clone(o);
+    (t === 'nodes' ? N : E).push({ ...rest, ...f });
+  });
+  return { N, E };
+}
+function buildState(nodes, edges) {
+  const { N, E } = flatten(nodes, edges);
+  return { nodes: new Map(N.map(n => [n.id, n])), edges: new Map(E.map(e => [e.id, e])) };
 }
 function cloneState(s) {
   return { nodes: new Map([...s.nodes].map(([k, v]) => [k, clone(v)])), edges: new Map([...s.edges].map(([k, v]) => [k, clone(v)])) };
 }
 function applyChanges(st, ch, sid, issues) {
-  (ch.add_nodes || []).forEach(n => { if (st.nodes.has(n.id) && issues) issues.push({ level: 'error', text: `${sid} adds component "${n.id}", which already exists.` }); st.nodes.set(n.id, clone(n)); });
-  (ch.add_edges || []).forEach(e => st.edges.set(e.id, clone(e)));
+  // An added component can bring its own children, nested to any depth.
+  const add = flatten(ch.add_nodes, ch.add_edges);
+  add.N.forEach(n => { if (st.nodes.has(n.id) && issues) issues.push({ level: 'error', text: `${sid} adds component "${n.id}", which already exists.` }); st.nodes.set(n.id, n); });
+  add.E.forEach(e => st.edges.set(e.id, e));
   (ch.modify || []).forEach(m => {
     const isNode = 'node' in m, map = isNode ? st.nodes : st.edges, id = isNode ? m.node : m.edge, cur = map.get(id);
     if (!cur) { if (issues) issues.push({ level: 'error', missing: id, step: sid, text: `${sid} changes ${isNode ? 'component' : 'connection'} "${id}", which doesn't exist at that point.` }); return; }
@@ -843,7 +885,12 @@ function applyChanges(st, ch, sid, issues) {
     map.set(id, next);
   });
   (ch.remove_edges || []).forEach(id => st.edges.delete(id));
-  (ch.remove_nodes || []).forEach(id => st.nodes.delete(id));
+  // Removing a component removes everything inside it too.
+  (ch.remove_nodes || []).forEach(id => {
+    st.nodes.delete(id);
+    [...st.nodes.keys()].forEach(k => { if (isWithin(k, id)) st.nodes.delete(k); });
+    [...st.edges.keys()].forEach(k => { if (isWithin(k, id)) st.edges.delete(k); });
+  });
 }
 const applyAll = (start, list, issues) => list.reduce((s, st) => { const n = cloneState(s); applyChanges(n, st.changes || {}, st.id, issues); return n; }, start);
 function recompute() {
@@ -1038,7 +1085,7 @@ function computeView() {
     } else if (ov === 'decisions') {
       // Decisions overlay: components with decisions stay bright (a component also counts its insides).
       S.current.nodes.forEach((n, id) => {
-        const has = adrStat(id).n || [...S.current.nodes.keys()].some(k => parentOf(k) === id && adrStat(k).n);
+        const has = adrStat(id).n || [...S.current.nodes.keys()].some(k => isWithin(k, id) && adrStat(k).n);
         v.nodes.set(id, { data: n, cls: has ? '' : 'dim' });
       });
       S.current.edges.forEach((e, id) => v.edges.set(id, { data: e, cls: 'dim' }));
@@ -1068,28 +1115,30 @@ function computeView() {
     fin.nodes.forEach((n, id) => { if (!v.nodes.has(id)) v.nodes.set(id, { data: n, cls: 'ghost' }); });
     fin.edges.forEach((e, id) => { if (!v.edges.has(id)) v.edges.set(id, { data: e, cls: 'ghost' }); });
   }
-  // Roll changes up: a change inside a component marks the component itself as changed.
+  // Roll changes up: a change inside a component marks the component itself as changed, level by level, deepest first.
   if (!(state.mode === 'architecture' && state.overlay.startsWith('flow:'))) {
     const CH = new Set(['added', 'modified', 'removed', 'planned']);
-    ['nodes', 'edges'].forEach(t => v[t].forEach((it, id) => {
+    const all = [...v.nodes, ...v.edges].sort((a, b) => depthOf(b[0]) - depthOf(a[0]));
+    all.forEach(([id, it]) => {
       const P = v.nodes.get(parentOf(id));
       if (!P || !CH.has(it.cls)) return;
       if (P.cls === '' || P.cls === 'dim') P.cls = 'modified';
       if (P.cls === 'modified' && !(P.fields || []).includes('inside')) P.fields = [...(P.fields || []), 'inside'];
-    }));
+    });
   }
   // A selected decision keeps the components it affects (and their parents) bright.
   // A selected area keeps its members bright.
   const selA = state.sel && state.sel.type === 'area' && areaById(state.sel.id);
   if (selA) {
     const keep = new Set(selA.members || []);
-    v.nodes.forEach((it, id) => { if (!keep.has(id) && !keep.has(parentOf(id))) it.faded = true; });
-    v.edges.forEach((it, id) => { const f = parentOf(id) || it.data.from, t = parentOf(id) || it.data.to; if (!(keep.has(f) && keep.has(t))) it.faded = true; });
+    const top = id => String(id).split('/')[0];
+    v.nodes.forEach((it, id) => { if (!keep.has(top(id))) it.faded = true; });
+    v.edges.forEach((it, id) => { const f = parentOf(id) ? top(id) : it.data.from, t = parentOf(id) ? top(id) : it.data.to; if (!(keep.has(f) && keep.has(t))) it.faded = true; });
   }
   const adr = state.sel && state.sel.type === 'adr' && (model.decisions || []).find(d => d.id === state.sel.id);
   if (adr) {
     const keep = new Set();
-    (adr.nodes || []).forEach(n => { keep.add(n); if (parentOf(n)) keep.add(parentOf(n)); });
+    (adr.nodes || []).forEach(n => { keep.add(n); ancestorsOf(n).forEach(p => keep.add(p)); });
     (adr.areas || []).forEach(a => ((areaById(a) || {}).members || []).forEach(m => keep.add(m)));
     v.nodes.forEach((it, id) => { if (!keep.has(id)) it.faded = true; });
     v.edges.forEach((it, id) => { if (!(keep.has(it.data.from) && keep.has(it.data.to))) it.faded = true; });
@@ -1200,7 +1249,7 @@ function stubSVG(id, it, otherId, childId, inbound) {
     <circle class="stub-dot" cx="${bx}" cy="${by}" r="6"/>
     <text class="stub-label" x="${right ? bx - 12 : bx + 12}" y="${by + 26}" text-anchor="${right ? 'end' : 'start'}">${esc(lab)}</text></g>`;
 }
-function innerSVG(pid, parts) {
+function innerSVG(pid, content) {
   const P = VIEW.nodes.get(pid).data;
   let stubs = '';
   VIEW.edges.forEach((it, id) => {
@@ -1209,7 +1258,7 @@ function innerSVG(pid, parts) {
     if (e.from === pid && e.from_port) stubs += stubSVG(id, it, e.to, e.from_port, false);
   });
   return `<text class="in-title" x="22" y="40">${esc(P.name)}</text>
-    <text class="in-sub" x="22" y="60">${esc(String(P.kind || '').toUpperCase())} · INSIDE · ${esc(P.tech || '')}</text>` + stubs + parts.e + parts.n;
+    <text class="in-sub" x="22" y="60">${esc(String(P.kind || '').toUpperCase())} · INSIDE · ${esc(P.tech || '')}</text>` + stubs + content;
 }
 /* Areas have no stored geometry: each is drawn around its members' boxes, so it follows the layout.
    Bigger areas get more padding, so overlapping areas don't share a border. */
@@ -1251,15 +1300,19 @@ function areaSVG(r, faded) {
     </g></g>`;
 }
 function drawMap() {
-  const inner = {}, bucket = p => inner[p] || (inner[p] = { e: '', n: '' });
+  // Each component's insides are drawn into its box, scaled down; their own insides nest the same way, at any depth.
+  const kids = {}, bucket = p => kids[p] || (kids[p] = { e: [], n: [] });
   let edges = '', nodes = '';
-  VIEW.edges.forEach((it, id) => { const p = parentOf(id); if (p) bucket(p).e += edgeSVG(id, it); else edges += edgeSVG(id, it); });
-  VIEW.nodes.forEach((it, id) => { const p = parentOf(id); if (p) bucket(p).n += nodeSVG(id, it); });
-  EXPANDABLE = new Set(Object.keys(inner).filter(p => VIEW.nodes.has(p) && inner[p].n));
-  VIEW.nodes.forEach((it, id) => { if (!parentOf(id)) nodes += nodeSVG(id, it, EXPANDABLE.has(id) ? innerSVG(id, inner[id]) : ''); });
+  VIEW.edges.forEach((it, id) => { const p = parentOf(id); if (p) bucket(p).e.push(id); else edges += edgeSVG(id, it); });
+  VIEW.nodes.forEach((it, id) => { const p = parentOf(id); if (p) bucket(p).n.push(id); });
+  EXPANDABLE = new Set(Object.keys(kids).filter(p => VIEW.nodes.has(p) && kids[p].n.length));
+  const draw = id => nodeSVG(id, VIEW.nodes.get(id), EXPANDABLE.has(id)
+    ? innerSVG(id, kids[id].e.map(e => edgeSVG(e, VIEW.edges.get(e))).join('') + kids[id].n.map(draw).join('')) : '');
+  VIEW.nodes.forEach((it, id) => { if (!parentOf(id)) nodes += draw(id); });
   const selArea = state.sel && state.sel.type === 'area' ? state.sel.id : null;
   const areasSVG = areaRects().sort((p, q) => q.size - p.size).map(r => areaSVG(r, selArea && selArea !== r.a.id)).join('');
   $('layer').innerHTML = areasSVG + edges + nodes;
+  INNER = [...$('layer').querySelectorAll('.node.has-inner')].map(el => ({ el, d: depthOf(el.dataset.node), e: -1 }));
   onViewChange();
 }
 
@@ -1268,29 +1321,46 @@ const svg = $('map');
 let vb = { x: 0, y: 0, w: 1200, h: 700 };
 const setVB = () => { svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); onViewChange(); };
 // Semantic zoom: how much of the stage one component fills decides how far its interior has faded in.
+// Every component at the same depth has the same size on screen, so the amount is worked out per depth.
+let INNER = [], AMT = [];
+const scaleAt = d => Math.pow(KIN, d);   // a component at depth d is drawn at this scale
+const isDeep = id => EXPANDABLE.has(id) && (AMT[depthOf(id)] || 0) > 0.5;
 function onViewChange() {
   const ctm = svg.getScreenCTM(), r = svg.getBoundingClientRect();
   if (!ctm || !r.width || !r.height) return;
-  const ratio = Math.max(W * ctm.a / r.width, H * ctm.a / r.height);
-  const e = Math.max(0, Math.min(1, (ratio - 0.42) / 0.3));
-  svg.style.setProperty('--inner', e.toFixed(3));
-  svg.classList.toggle('peek', e > 0.01);
-  svg.classList.toggle('deep', e > 0.5);
+  const amount = d => { const k = scaleAt(d) * ctm.a; return Math.max(0, Math.min(1, (Math.max(W * k / r.width, H * k / r.height) - 0.42) / 0.3)); };
+  AMT = [];
+  INNER.forEach(x => {
+    const e = AMT[x.d] ?? (AMT[x.d] = amount(x.d));
+    if (Math.abs(e - x.e) < 0.001) return;
+    x.e = e;
+    x.el.style.setProperty('--inner', e.toFixed(3));
+    x.el.classList.toggle('peek', e > 0.01);
+    x.el.classList.toggle('deep', e > 0.5);
+  });
+  // The breadcrumb names the deepest component whose inside fills the view.
   let focus = '';
-  if (e > 0.5) {
-    const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
-    EXPANDABLE.forEach(id => { const p = layout[id]; if (p && Math.abs(cx - p[0]) < W / 2 && Math.abs(cy - p[1]) < H / 2) focus = id; });
-  }
-  const c = $('crumbs'), key = focus ? focus + '|' + nname(focus) : '';
+  const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+  EXPANDABLE.forEach(id => {
+    if (!isDeep(id) || (focus && depthOf(focus) >= depthOf(id))) return;
+    const p = worldPos(id), s = scaleAt(depthOf(id));
+    if (p && Math.abs(cx - p[0]) < W / 2 * s && Math.abs(cy - p[1]) < H / 2 * s) focus = id;
+  });
+  const path = focus ? [...ancestorsOf(focus), focus] : [];
+  const c = $('crumbs'), key = path.map(id => id + '|' + nname(id)).join('>');
   if (c.dataset.key !== key) {
     c.dataset.key = key; c.hidden = !focus;
-    c.innerHTML = focus ? `<button class="link" data-fit="1">${esc(model.system || 'system')}</button><span class="sep">›</span><b>${esc(nname(focus))}</b><span class="muted mono">inside</span>` : '';
+    c.innerHTML = focus ? `<button class="link" data-fit="1">${esc(model.system || 'system')}</button>`
+      + path.map(id => `<span class="sep">›</span>` + (id === focus ? `<b>${esc(nname(id))}</b>` : `<button class="link" data-zoom="${esc(id)}">${esc(nname(id))}</button>`)).join('')
+      + `<span class="muted mono">inside</span>` : '';
   }
 }
+const deepest = () => Math.max(0, ...[...EXPANDABLE].map(depthOf));
 function toWorld(cx, cy) { const p = svg.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 function zoomAt(p, f) {
   cancelAnimationFrame(anim);
-  const nw = Math.min(5000, Math.max(60, vb.w * f)), k = nw / vb.w;
+  // You can zoom in far enough to read the deepest inside view.
+  const nw = Math.min(5000, Math.max(60 * scaleAt(deepest()), vb.w * f)), k = nw / vb.w;
   vb.x = p.x - (p.x - vb.x) * k; vb.y = p.y - (p.y - vb.y) * k; vb.w = nw; vb.h *= k; setVB();
 }
 const reduceMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
@@ -1328,16 +1398,17 @@ function fit(animate) {
   fitBox(x0 - 50, y0 - 50, x1 + 70, y1 + 130, animate === true);
 }
 function zoomInto(id) {
-  const p = layout[id]; if (!p) return;
-  const px = W * 0.03, py = H * 0.03;
-  fitBox(p[0] - W / 2 - px, p[1] - H / 2 - py, p[0] + W / 2 + px, p[1] + H / 2 + py, true);
+  const p = worldPos(id); if (!p) return;
+  const s = scaleAt(depthOf(id)), w = W * 1.03 / 2 * s, h = H * 1.03 / 2 * s;
+  fitBox(p[0] - w, p[1] - h, p[0] + w, p[1] + h, true);
 }
+// Where a component's centre is on the map: layout positions inside a component are in its interior's units.
 function worldPos(id) {
   const p = parentOf(id), c = layout[id];
   if (!c) return null;
   if (!p) return c;
-  const P = layout[p];
-  return P ? [P[0] - W / 2 + c[0] * KIN, P[1] - H / 2 + c[1] * KIN] : null;
+  const P = worldPos(p), s = scaleAt(depthOf(p));
+  return P ? [P[0] + (c[0] * KIN - W / 2) * s, P[1] + (c[1] * KIN - H / 2) * s] : null;
 }
 function centerOn(id) {
   const p = worldPos(id); if (!p) return;
@@ -1362,8 +1433,8 @@ svg.addEventListener('pointerdown', e => {
   const hit = e.target.closest('[data-node],[data-edge]');
   const nodeId = hit && hit.dataset.node;
   // Inside a zoomed-in component, dragging its background pans instead of moving the component.
-  if (nodeId && !(EXPANDABLE.has(nodeId) && svg.classList.contains('deep')))
-    drag = { type: 'node', id: nodeId, before: snap(`move ${nname(nodeId)}`), k: parentOf(nodeId) ? KIN : 1, start: toWorld(e.clientX, e.clientY), orig: [...layout[nodeId]], moved: false };
+  if (nodeId && !isDeep(nodeId))
+    drag = { type: 'node', id: nodeId, before: snap(`move ${nname(nodeId)}`), k: scaleAt(depthOf(nodeId)), start: toWorld(e.clientX, e.clientY), orig: [...layout[nodeId]], moved: false };
   else drag = { type: 'pan', sx: e.clientX, sy: e.clientY, vb0: { ...vb }, moved: false, edge: hit && hit.dataset.edge, tapNode: nodeId };
   svg.setPointerCapture(e.pointerId);
 });
@@ -1463,9 +1534,9 @@ function impactOf(id) {
 function stepsTouching(id) {
   return allSteps().map(s => ({ s, p: projectOf(s) })).filter(({ s }) => {
     const c = s.changes || {};
-    const ids = [...(c.add_nodes || []).map(n => n.id), ...(c.add_edges || []).flatMap(e => [e.id, e.from, e.to]),
+    const ids = [...addedIds(s), ...(c.add_edges || []).flatMap(e => [e.from, e.to]),
       ...(c.modify || []).map(m => m.node || m.edge), ...(c.remove_nodes || []), ...(c.remove_edges || [])];
-    return ids.some(x => x === id || parentOf(x) === id);
+    return ids.some(x => x === id || isWithin(x, id));
   });
 }
 const touchList = touch => touch.length ? `<ul class="list">${touch.map(({ s, p }) => `<li><button class="item" data-goto-step="${esc(s.id)}"><span class="main"><span class="t">${esc(s.id)} · ${esc(s.title)}</span><span class="s">${esc(p ? p.name : '')}</span></span>${statusPill(s.status)}</button></li>`).join('')}</ul>` : '<p class="muted">No planned changes.</p>';
@@ -1524,7 +1595,7 @@ function overview() {
   return `<div><div class="eyebrow">${esc(model.system || 'system')} · ${[...S.current.nodes.keys()].filter(id => !parentOf(id)).length} components · ${[...S.current.edges.keys()].filter(id => !parentOf(id)).length} connections</div><h2>What you're looking at</h2></div>
     <p class="muted">One model drives every view. The map, overlays, project steps, decisions and search all read from <b>model.json</b>. Box positions live separately in <b>layout.json</b>, so moving a box never looks like an architecture change.</p>
     <div class="note">Click a component or connection to inspect it. Drag boxes to arrange them, scroll to zoom, drag the background to pan. Components marked with a small nested square have an inside view: double-click them, or just keep zooming in. Press <span class="kbd">${IS_MAC ? '⌘F' : 'Ctrl+F'}</span> to search everything, or <span class="kbd">?</span> to ask a question. A ◆ badge counts a component's decisions; type <b>ADR</b> in search for the full history.</div>
-    ${[...EXPANDABLE].map(id => `<button class="btn primary" data-zoom="${esc(id)}">Look inside ${esc(nname(id))}</button>`).join('')}
+    ${[...EXPANDABLE].filter(id => !parentOf(id)).map(id => `<button class="btn primary" data-zoom="${esc(id)}">Look inside ${esc(nname(id))}</button>`).join('')}
     <section><h3>Projects · ${projects().length}</h3>${projects().length ? `<ul class="list">${projects().map(p => {
       const st = p.steps || [], done = st.filter(isDone).length, open = done < st.length;
       return `<li><button class="item" data-project="${esc(p.id)}"><span class="main"><span class="t">${esc(p.name)}</span><span class="s">${done} of ${st.length} steps done · ${esc(p.goal || '')}</span></span><span class="pill ${open ? 'p-in_progress' : 'p-done'}">${open ? 'open' : 'finished'}</span></button></li>`;
@@ -1621,17 +1692,13 @@ function adrHTML(d) {
 function findDef(type, id) {
   if (type === 'adr') { const d = (model.decisions || []).find(x => x.id === id); return d && d.status === 'proposed' ? { obj: d } : null; }
   if (type === 'area') { const a = areaById(id); return a ? { obj: a } : null; }
-  const key = type === 'node' ? 'nodes' : 'edges', p = parentOf(id);
-  const scoped = (pid, x) => String(x).includes('/') ? x : pid + '/' + x;
-  if (!p) { const o = (model[key] || []).find(x => x.id === id); if (o) return { obj: o }; }
-  else {
-    const P = (model.nodes || []).find(x => x.id === p);
-    const o = P && P.children && (P.children[key] || []).find(x => scoped(p, x.id) === id);
-    if (o) return { obj: o };
-  }
+  const key = type === 'node' ? 'nodes' : 'edges';
+  const find = (nodes, edges) => { let o = null; walkDefs(nodes, edges, '', (t, fid, x) => { if (!o && t === key && fid === id) o = x; }); return o; };
+  const o = find(model.nodes, model.edges);
+  if (o) return { obj: o };
   for (const s of allSteps()) {
-    const o = ((s.changes || {})['add_' + key] || []).find(x => x.id === id);
-    if (o) return { obj: o, step: s };
+    const c = s.changes || {}, x = find(c.add_nodes, c.add_edges);
+    if (x) return { obj: x, step: s };
   }
   return null;
 }
@@ -1657,7 +1724,8 @@ function editHTML() {
       + area('desc', 'Description', o.desc, 4)
       + `<div class="ef"><span>Properties</span><div class="props-ed" id="props-ed">${props.map(([k, v], i) => propRow(i, k, v)).join('')}</div><button class="btn" data-prop-add="1" style="align-self:flex-start">Add property</button></div>`;
   } else if (ed.type === 'edge') {
-    body = head(ed.id, `${nname(o.from && parentOf(ed.id) && !String(o.from).includes('/') ? parentOf(ed.id) + '/' + o.from : o.from)} → ${nname(o.to && parentOf(ed.id) && !String(o.to).includes('/') ? parentOf(ed.id) + '/' + o.to : o.to)}`)
+    const fe = anyEdge(ed.id) || o;   // scoped ends, so a connection inside a component names the right children
+    body = head(ed.id, `${nname(fe.from)} → ${nname(fe.to)}`)
       + input('label', 'Label', o.label, { max: 60, spell: true, hint: 'Shown on the line. A few words.' })
       + input('kind', 'Kind', o.kind, { list: 'kinds-edge', max: 40, hint: 'calls, uses, reads, writes, reads-writes and implemented-by count as dependencies.' });
   } else if (ed.type === 'area') {
@@ -2307,7 +2375,7 @@ function renderLegend() {
     h = `<span class="t">Changed since ${esc(model.baseline || 'last week')}</span><div class="row">${sw('add', 'added')}${sw('mod', 'changed')}${sw('del', 'removed')}<span class="muted">unchanged is dimmed</span></div>`;
   } else {
     const top = [...S.current.nodes.keys()].filter(id => !parentOf(id)).length;
-    h = `<span class="t">Current architecture</span><div class="row"><span>${top} components · pick an overlay above${EXPANDABLE.size ? ` · double-click <b>${[...EXPANDABLE].map(id => esc(nname(id))).join(', ')}</b> or zoom in to see inside` : ''}</span></div>`;
+    h = `<span class="t">Current architecture</span><div class="row"><span>${top} components · pick an overlay above${EXPANDABLE.size ? ` · double-click <b>${[...EXPANDABLE].filter(id => !parentOf(id)).map(id => esc(nname(id))).join(', ')}</b> or zoom in to see inside` : ''}</span></div>`;
   }
   L.innerHTML = h;
 }
